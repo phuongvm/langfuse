@@ -2,6 +2,7 @@ import { useState, type ComponentProps } from "react";
 import { type FilterState } from "@langfuse/shared";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { PINCH_ZOOM_RATE } from "@/src/utils/panZoomGestures";
 import preview from "../../../.storybook/preview";
 import { MobileTopicsView } from "./MobileTopicsView";
 import { TopicsMobileControls } from "./TopicsMobileControls";
@@ -77,7 +78,7 @@ const mapResult = {
 };
 
 function MobileExample(args: ComponentProps<typeof MobileTopicsView>) {
-  const [view, setView] = useState(args.view);
+  const view = args.view;
   const [facetId, setFacetId] = useState(args.facet.facetId);
   const facets = [
     args.facet,
@@ -101,8 +102,6 @@ function MobileExample(args: ComponentProps<typeof MobileTopicsView>) {
           facets={facets}
           selectedFacet={facetId}
           onSelectFacet={setFacetId}
-          view={view}
-          onSelectView={setView}
         />
       </div>
       <MobileTopicsView
@@ -351,9 +350,46 @@ export const PreviewTreemap = meta.story({
   },
 });
 
+export const PreviewZoomedTreemap = meta.story({
+  name: "(Test) A zoomed treemap previews inside the visible area",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("tab", { name: "Visualize" }));
+    const billing = canvas.getByRole("button", {
+      name: `${topics[0].name}, 21 traces`,
+    });
+    const scroller = canvas.getByRole("region", { name: "Topics" })
+      .parentElement as HTMLElement;
+    const before = billing.getBoundingClientRect().height;
+    billing.dispatchEvent(
+      new WheelEvent("wheel", {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+        // Two zoom levels: four times the treemap height.
+        deltaY: -2 / PINCH_ZOOM_RATE,
+      }),
+    );
+    await waitFor(() =>
+      expect(billing.getBoundingClientRect().height).toBeGreaterThan(
+        before * 3,
+      ),
+    );
+    scroller.scrollTop = 0;
+    await userEvent.click(billing);
+    const visible = scroller.getBoundingClientRect();
+    const preview = (
+      await canvas.findByRole("tooltip")
+    ).getBoundingClientRect();
+    await expect(preview.top).toBeGreaterThanOrEqual(visible.top);
+    await expect(preview.top).toBeLessThan(visible.bottom);
+  },
+});
+
 export const PreviewGrid = meta.story({
   name: "(Test) Preview grid items, select traces, and clear topics",
   args: {
+    view: "grid",
     filters: [
       {
         column: "topicId",
@@ -365,14 +401,7 @@ export const PreviewGrid = meta.story({
   },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("combobox", { name: "Topics view" }),
-    );
-    await userEvent.click(
-      within(canvasElement.ownerDocument.body).getByRole("option", {
-        name: "Grid",
-      }),
-    );
+    await userEvent.click(canvas.getByRole("tab", { name: "Visualize" }));
     const grid = await canvas.findByRole("img", { name: /^Topic grid/ });
     const dot = grid.querySelector('[data-trace-id="access-0"]')!;
     await userEvent.click(dot);
